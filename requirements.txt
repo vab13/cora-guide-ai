@@ -1,0 +1,12 @@
+
+streamlit
+fastapi
+uvicorn
+pymupdf
+python-docx
+sentence-transformers
+faiss-cpu
+google-genai
+python-dotenv
+rank-bm25
+ragas
