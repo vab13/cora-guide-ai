@@ -30,14 +30,21 @@ def chunk_documents(documents, chunk_size=500, chunk_overlap=100):
 
                 search_start = start + int(chunk_size * 0.6)
 
+                # Prefer paragraph boundaries
                 newline_position = text.rfind(
                     "\n", search_start, end
                 )
 
-                sentence_position = text.rfind(
-                    ". ", search_start, end
-                )
+                # Check different sentence endings
+                sentence_positions = [
+                    text.rfind(". ", search_start, end),
+                    text.rfind("? ", search_start, end),
+                    text.rfind("! ", search_start, end)
+                ]
 
+                sentence_position = max(sentence_positions)
+
+                # Prefer the latest available boundary
                 boundary = max(
                     newline_position,
                     sentence_position
@@ -45,6 +52,16 @@ def chunk_documents(documents, chunk_size=500, chunk_overlap=100):
 
                 if boundary > start:
                     end = boundary + 1
+
+                else:
+                    # If no sentence boundary exists,
+                    # find the last available word boundary
+                    space_position = text.rfind(
+                        " ", search_start, end
+                    )
+
+                    if space_position > start:
+                        end = space_position
 
             chunk_text = text[start:end].strip()
 
@@ -64,7 +81,9 @@ def chunk_documents(documents, chunk_size=500, chunk_overlap=100):
             next_start = end - chunk_overlap
 
             if next_start <= start:
-                raise RuntimeError("Chunking failed to make progress.")
+                raise RuntimeError(
+                    "Chunking failed to make progress."
+                )
 
             start = next_start
 
