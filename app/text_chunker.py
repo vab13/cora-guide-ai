@@ -1,4 +1,7 @@
 
+import re
+
+
 def chunk_documents(documents, chunk_size=500, chunk_overlap=100):
 
     if chunk_size <= 0:
@@ -20,53 +23,73 @@ def chunk_documents(documents, chunk_size=500, chunk_overlap=100):
         if not text:
             continue
 
-        start = 0
+        # STEP 1: Separate normal text and numbered lists
+        lines = text.splitlines()
 
-        while start < len(text):
+        units = []
+        normal_text = []
+        numbered_items = []
 
-            end = min(start + chunk_size, len(text))
+        def flush_normal_text():
+            if normal_text:
+                units.append(" ".join(normal_text).strip())
+                normal_text.clear()
 
-            if end < len(text):
+        def flush_numbered_list():
+            if numbered_items:
+                units.append(" ".join(numbered_items).strip())
+                numbered_items.clear()
 
-                search_start = start + int(chunk_size * 0.6)
+        for line in lines:
 
-                # Prefer paragraph boundaries
-                newline_position = text.rfind(
-                    "\n", search_start, end
-                )
+            line = line.strip()
 
-                # Check different sentence endings
-                sentence_positions = [
-                    text.rfind(". ", search_start, end),
-                    text.rfind("? ", search_start, end),
-                    text.rfind("! ", search_start, end)
-                ]
+            if not line:
+                continue
 
-                sentence_position = max(sentence_positions)
+            # Detect numbered list items: 1. , 2. , 3. etc.
+            is_list_item = re.match(r"^\d+[.)]\s+", line)
 
-                # Prefer the latest available boundary
-                boundary = max(
-                    newline_position,
-                    sentence_position
-                )
+            # Detect section headings such as 2.1 or 2.2
+            is_section_heading = re.match(
+                r"^\d+\.\d+\s+", line
+            )
 
-                if boundary > start:
-                    end = boundary + 1
+            if is_section_heading:
 
-                else:
-                    # If no sentence boundary exists,
-                    # find the last available word boundary
-                    space_position = text.rfind(
-                        " ", search_start, end
-                    )
+                flush_numbered_list()
+                flush_normal_text()
+                units.append(line)
 
-                    if space_position > start:
-                        end = space_position
+            elif is_list_item:
 
-            chunk_text = text[start:end].strip()
+                flush_normal_text()
+                numbered_items.append(line)
+
+            elif numbered_items:
+
+                # Add wrapped text to the current list item
+                numbered_items[-1] += " " + line
+
+            else:
+
+                normal_text.append(line)
+
+        flush_numbered_list()
+        flush_normal_text()
+
+
+        # STEP 2: Create chunks from the extracted units
+
+        current_chunk = ""
+
+        def save_chunk(chunk_text):
+
+            nonlocal chunk_id
+
+            chunk_text = chunk_text.strip()
 
             if chunk_text:
-
                 all_chunks.append({
                     "chunk_id": chunk_id,
                     "page_number": page_number,
@@ -75,16 +98,73 @@ def chunk_documents(documents, chunk_size=500, chunk_overlap=100):
 
                 chunk_id += 1
 
-            if end >= len(text):
-                break
+        for unit in units:
 
-            next_start = end - chunk_overlap
+            is_numbered_list = bool(
+                re.match(r"^\d+[.)]\s+", unit)
+            )
 
-            if next_start <= start:
-                raise RuntimeError(
-                    "Chunking failed to make progress."
-                )
+            # Preserve numbered lists as complete units
+            if is_numbered_list and len(unit) > chunk_size:
 
-            start = next_start
+                if current_chunk:
+                    save_chunk(current_chunk)
+                    current_chunk = ""
+
+                save_chunk(unit)
+                continue
+
+            # Split long ordinary text into smaller chunks
+            if len(unit) > chunk_size:
+
+                if current_chunk:
+                    save_chunk(current_chunk)
+                    current_chunk = ""
+
+                start = 0
+
+                while start < len(unit):
+
+                    end = min(start + chunk_size, len(unit))
+
+                    if end < len(unit):
+                        space_position = unit.rfind(
+                            " ", start, end
+                        )
+
+                        if space_position > start:
+                            end = space_position
+
+                    part = unit[start:end].strip()
+
+                    if part:
+                        save_chunk(part)
+
+                    if end >= len(unit):
+                        break
+
+                    start = end - chunk_overlap
+
+                continue
+
+            # Add the next unit if it fits
+            if not current_chunk:
+
+                current_chunk = unit
+
+            elif len(current_chunk) + len(unit) + 1 <= chunk_size:
+
+                current_chunk += " " + unit
+
+            else:
+
+                save_chunk(current_chunk)
+
+                overlap_text = current_chunk[-chunk_overlap:]
+
+                current_chunk = overlap_text + " " + unit
+
+        if current_chunk:
+            save_chunk(current_chunk)
 
     return all_chunks
